@@ -1,8 +1,12 @@
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Share } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Share, Platform } from "react-native";
+import { csvCell, downloadText, readBrowserFile } from '@/src/utils/browserFiles';
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import * as Clipboard from "expo-clipboard";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
 import { Header } from "@/src/components/Header";
 import { Card, PrimaryButton, SecondaryButton, Section, StatusBadge } from "@/src/components/ui";
 import { COLORS, RADIUS, SPACE } from "@/src/theme";
@@ -12,7 +16,7 @@ import { computeProductMetrics, ProductMetrics } from "@/src/data/compute";
 import { formatIDR, formatPct } from "@/src/data/format";
 
 export default function ReportsScreen() {
-  const [outlet, setOutlet] = useState<Outlet>("FORU Huis");
+  const [outlet, setOutlet] = useState<Outlet>("");
   const [products, setProducts] = useState<Product[]>([]);
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -29,22 +33,23 @@ export default function ReportsScreen() {
 
   const metrics: ProductMetrics[] = products
     .filter((p) => isAvailableAt(p, outlet))
-    .map((p) => computeProductMetrics(p, outlet, recipes.find((r) => r.productId === p.id), ingredients, overhead))
-    .sort((a, b) => b.margin - a.margin);
+    .map((p) => computeProductMetrics(p, outlet, recipes.find((r) => r.productId === p.id), ingredients, overhead, 0, products, recipes))
+    .sort((a, b) => b.grossMargin - a.grossMargin);
 
   const exportCSV = async () => {
-    const header = ["Nama Produk", "Kategori", "HPP", "Harga Jual", "Food Cost %", "Profit", "Margin %", "Harga Ideal"].join(",");
+    const header = ["Nama Produk", "Kategori", "HPP Produk", "Harga Jual", "Food Cost %", "Gross Profit", "Gross Margin %", "Harga Ideal"].join(",");
     const rows = metrics.map((m) => [
-      `"${m.product.nama}"`,
-      `"${m.product.kategori}"`,
+      csvCell(m.product.nama),
+      csvCell(m.product.kategori),
       Math.round(m.finalHpp),
       m.pricing.hargaJual,
       m.foodCost.toFixed(2),
-      Math.round(m.profit),
-      m.margin.toFixed(2),
+      Math.round(m.grossProfit),
+      m.grossMargin.toFixed(2),
       Math.round(m.idealPrice),
     ].join(","));
     const csv = [header, ...rows].join("\n");
+    if (Platform.OS === 'web') { downloadText(csv, 'foru-hpp-laporan.csv', 'text/csv;charset=utf-8'); return; }
     try {
       await Share.share({ message: csv, title: `Laporan HPP - ${outlet}` });
     } catch {
@@ -56,8 +61,9 @@ export default function ReportsScreen() {
   const exportIngredientsCSV = async () => {
     const header = ["Nama", "Kategori", "Supplier", "Satuan Beli", "Jumlah Beli", "Harga Beli", "Satuan Pakai", "Konversi"].join(",");
     const rows = ingredients
-      .map((i) => [`"${i.nama}"`, `"${i.kategori}"`, `"${i.supplier}"`, i.satuanBeli, i.jumlahBeli, i.hargaBeli, i.satuanPakai, i.nilaiKonversi].join(","));
+      .map((i) => [csvCell(i.nama), csvCell(i.kategori), csvCell(i.supplier), i.satuanBeli, i.jumlahBeli, i.hargaBeli, i.satuanPakai, i.nilaiKonversi].join(","));
     const csv = [header, ...rows].join("\n");
+    if (Platform.OS === 'web') { downloadText(csv, 'foru-hpp-bahan.csv', 'text/csv;charset=utf-8'); return; }
     try {
       await Share.share({ message: csv, title: "Bahan Baku" });
     } catch {
@@ -102,6 +108,140 @@ export default function ReportsScreen() {
     }
   };
 
+  const importIngredientsCSVText = async (text: string, source: string) => {
+    if (!outlet) {
+      Alert.alert("Outlet belum ada", "Buat outlet terlebih dahulu sebelum import bahan.");
+      return;
+    }
+    if (!text || !text.includes(",")) {
+      Alert.alert("CSV kosong", `File ${source} tidak berisi CSV bahan.\n\nFormat: Nama,Kategori,Supplier,SatuanBeli,JumlahBeli,HargaBeli,SatuanPakai,Konversi`);
+      return;
+    }
+    try {
+      const lines = text.trim().split(/\r?\n/).filter((line) => line.trim());
+      const start = lines[0]?.toLowerCase().includes("nama") ? 1 : 0;
+      let added = 0;
+      let skipped = 0;
+      for (let i = start; i < lines.length; i++) {
+        const cols = parseCSVLine(lines[i]);
+        if (cols.length < 8) {
+          skipped++;
+          continue;
+        }
+        const ing: Ingredient = {
+          id: `ing-${Date.now()}-${i}`,
+          nama: cols[0],
+          kategori: cols[1],
+          supplier: cols[2],
+          satuanBeli: cols[3],
+          jumlahBeli: parseCSVNumber(cols[4]),
+          hargaBeli: parseCSVNumber(cols[5]),
+          satuanPakai: cols[6],
+          nilaiKonversi: parseCSVNumber(cols[7]) || 1,
+          outlet,
+        };
+        if (!ing.nama) {
+          skipped++;
+          continue;
+        }
+        await repo.saveIngredient(ing);
+        added++;
+      }
+      Alert.alert("Import Selesai", `${added} bahan berhasil diimpor${skipped ? `, ${skipped} baris dilewati` : ""}.`);
+      load();
+    } catch (e: any) {
+      Alert.alert("Gagal Import", String(e?.message || e));
+    }
+  };
+
+  const importIngredientsCSVFile = async () => {
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ["text/csv", "text/comma-separated-values", "application/csv", "text/plain", "*/*"],
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (picked.canceled || !picked.assets?.[0]) return;
+      const asset = picked.assets[0];
+      const text = Platform.OS === 'web' ? await readBrowserFile(asset) : await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.UTF8 });
+      await importIngredientsCSVText(text, asset.name || "CSV");
+    } catch (e: any) {
+      Alert.alert("Gagal Buka File", String(e?.message || e));
+    }
+  };
+
+  const exportDatabaseBackup = async () => {
+    try {
+      const backup = await repo.exportDatabase();
+      const stamp = backup.exportedAt.replace(/[:.]/g, "-").slice(0, 19);
+      const fileName = `foru-hpp-backup-${stamp}.json`;
+      if (Platform.OS === 'web') { downloadText(JSON.stringify(backup, null, 2), fileName, 'application/json'); return; }
+      const uri = `${FileSystem.cacheDirectory}${fileName}`;
+      await FileSystem.writeAsStringAsync(uri, JSON.stringify(backup, null, 2), {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: "application/json",
+          dialogTitle: "Export Backup FORU HPP",
+          UTI: "public.json",
+        });
+        return;
+      }
+      await Share.share({
+        title: "Backup FORU HPP",
+        message: JSON.stringify(backup),
+      });
+    } catch (e: any) {
+      Alert.alert("Gagal Export Backup", String(e?.message || e));
+    }
+  };
+
+  const importDatabaseBackup = async () => {
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ["application/json", "text/json", "text/plain", "*/*"],
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (picked.canceled || !picked.assets?.[0]) return;
+      const asset = picked.assets[0];
+      const text = Platform.OS === 'web' ? await readBrowserFile(asset) : await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.UTF8 });
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        Alert.alert("File Tidak Valid", "File backup harus berupa JSON hasil export FORU HPP.");
+        return;
+      }
+      Alert.alert(
+        "Import Backup?",
+        "Semua data di aplikasi ini akan diganti dengan isi file backup. Lanjutkan?",
+        [
+          { text: "Batal", style: "cancel" },
+          {
+            text: "Import",
+            style: "destructive",
+            onPress: async () => {
+              try {
+                const backup = await repo.importDatabase(parsed);
+                Alert.alert(
+                  "Import Berhasil",
+                  `${backup.data.ingredients.length} bahan, ${backup.data.products.length} produk, ${backup.data.recipes.length} resep, ${backup.data.overheads.length} outlet, dan ${backup.data.events.length} event berhasil dipulihkan.`,
+                );
+                load();
+              } catch (e: any) {
+                Alert.alert("Gagal Import Backup", String(e?.message || e));
+              }
+            },
+          },
+        ],
+      );
+    } catch (e: any) {
+      Alert.alert("Gagal Buka Backup", String(e?.message || e));
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <Header title="Laporan Profitabilitas" outlet={outlet} onChangeOutlet={async (o) => { await repo.setActiveOutlet(o); setOutlet(o); setOverhead(await repo.getOverhead(o)); }} />
@@ -114,7 +254,18 @@ export default function ReportsScreen() {
             <SecondaryButton testID="export-ingredients" label="Export Bahan" icon="download-outline" onPress={exportIngredientsCSV} style={{ flex: 1 }} />
             <SecondaryButton testID="import-ingredients" label="Import Bahan" icon="clipboard-outline" onPress={importIngredientsCSV} style={{ flex: 1 }} />
           </View>
-          <Text style={styles.hint}>Tips: Import membaca data dari clipboard (paste CSV terlebih dulu).</Text>
+          <View style={{ marginTop: SPACE.sm }}>
+            <SecondaryButton testID="import-ingredients-file" label="Import CSV File Bahan" icon="document-attach-outline" onPress={importIngredientsCSVFile} />
+          </View>
+          <Text style={styles.hint}>Format: Nama,Kategori,Supplier,SatuanBeli,JumlahBeli,HargaBeli,SatuanPakai,Konversi.</Text>
+        </Section>
+
+        <Section title="Backup & Pindah Device">
+          <View style={{ flexDirection: "row", gap: SPACE.sm }}>
+            <PrimaryButton testID="export-database-backup" label="Export Semua Data" icon="archive-outline" onPress={exportDatabaseBackup} style={{ flex: 1 }} />
+            <SecondaryButton testID="import-database-backup" label="Import Backup" icon="cloud-upload-outline" onPress={importDatabaseBackup} style={{ flex: 1 }} />
+          </View>
+          <Text style={styles.hint}>Gunakan export JSON untuk memindahkan semua outlet, bahan, produk, resep, biaya, dan bazar ke device lain.</Text>
         </Section>
 
         <Section title="Tabel Profitabilitas">
@@ -124,14 +275,14 @@ export default function ReportsScreen() {
             <Card key={m.product.id} style={{ marginBottom: SPACE.sm }} testID={`report-row-${m.product.id}`}>
               <View style={styles.rowTop}>
                 <Text style={styles.name}>{m.product.nama}</Text>
-                <StatusBadge margin={m.margin} />
+                <StatusBadge margin={m.grossMargin} />
               </View>
               <View style={styles.metricGrid}>
-                <Mini label="HPP" value={formatIDR(m.finalHpp)} />
+                <Mini label="HPP Produk" value={formatIDR(m.finalHpp)} />
                 <Mini label="Harga Jual" value={formatIDR(m.pricing.hargaJual)} accent />
                 <Mini label="Food Cost" value={formatPct(m.foodCost)} />
-                <Mini label="Profit" value={formatIDR(m.profit)} />
-                <Mini label="Margin" value={formatPct(m.margin)} bold />
+                <Mini label="Gross Profit" value={formatIDR(m.grossProfit)} />
+                <Mini label="Gross Margin" value={formatPct(m.grossMargin)} bold />
                 <Mini label="Harga Ideal" value={formatIDR(m.idealPrice)} />
               </View>
             </Card>
@@ -139,10 +290,10 @@ export default function ReportsScreen() {
         </Section>
 
         <Section title="Reset Data">
-          <SecondaryButton testID="reset-seed" label="Reset ke Sample Data" icon="refresh-outline" onPress={() => {
-            Alert.alert("Reset Data?", "Semua perubahan akan hilang dan kembali ke data contoh.", [
+          <SecondaryButton testID="reset-seed" label="Kosongkan Semua Data" icon="refresh-outline" onPress={() => {
+            Alert.alert("Kosongkan Data?", "Semua outlet, bahan, produk, resep, overhead, dan event akan dihapus.", [
               { text: "Batal", style: "cancel" },
-              { text: "Reset", style: "destructive", onPress: async () => { await repo.resetSeed(); load(); } },
+              { text: "Kosongkan", style: "destructive", onPress: async () => { await repo.resetSeed(); load(); } },
             ]);
           }} />
         </Section>
@@ -172,6 +323,11 @@ function parseCSVLine(line: string): string[] {
   }
   result.push(cur);
   return result.map((s) => s.trim());
+}
+
+function parseCSVNumber(value: string): number {
+  const normalized = value.replace(/\./g, "").replace(",", ".").replace(/[^\d.-]/g, "");
+  return parseFloat(normalized) || 0;
 }
 
 const miniStyles = StyleSheet.create({

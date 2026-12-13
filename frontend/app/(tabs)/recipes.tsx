@@ -1,4 +1,4 @@
-import { View, Text, FlatList, StyleSheet, TouchableOpacity } from "react-native";
+import { View, Text, FlatList, StyleSheet, TouchableOpacity, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
@@ -12,7 +12,7 @@ import { formatIDR } from "@/src/data/format";
 
 export default function RecipesScreen() {
   const router = useRouter();
-  const [outlet, setOutlet] = useState<Outlet>("FORU Huis");
+  const [outlet, setOutlet] = useState<Outlet>("");
   const [products, setProducts] = useState<Product[]>([]);
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -28,20 +28,27 @@ export default function RecipesScreen() {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   // Recipes are shared across outlets. Show ALL products here.
-  const list = products;
+  const [query, setQuery] = useState("");
+  const list = products.filter(p => p.nama.toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <Header title="Resep / Recipe Builder" outlet={outlet} onChangeOutlet={async (o) => { await repo.setActiveOutlet(o); setOutlet(o); setOverhead(await repo.getOverhead(o)); }} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: SPACE.lg, marginTop: SPACE.md, padding: 12, borderRadius: RADIUS.input, backgroundColor: COLORS.bgMuted }}>
+        <Ionicons name="search" size={18} color={COLORS.textSecondary} />
+        <TextInput testID="search-recipe" accessibilityLabel="Cari nama resep" placeholder="Cari nama resep / produk…" value={query} onChangeText={setQuery} style={{ flex: 1, color: COLORS.textPrimary, fontSize: 14 }} />
+      </View>
       <FlatList
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         data={list}
         keyExtractor={(p) => p.id}
         contentContainerStyle={{ padding: SPACE.lg, paddingBottom: 120 }}
         ItemSeparatorComponent={() => <View style={{ height: SPACE.sm }} />}
-        ListEmptyComponent={<Text style={styles.empty}>Belum ada produk. Tambahkan produk dulu.</Text>}
+        ListEmptyComponent={<Text style={styles.empty}>{products.length ? "Tidak ada resep dengan nama tersebut." : "Belum ada produk. Tambahkan produk dulu."}</Text>}
         renderItem={({ item }) => {
           const recipe = recipes.find((r) => r.productId === item.id);
-          const m = computeProductMetrics(item, outlet, recipe, ingredients, overhead);
+          const m = computeProductMetrics(item, outlet, recipe, ingredients, overhead, 0, products, recipes);
           const itemCount = recipe?.items.length || 0;
           return (
             <TouchableOpacity testID={`recipe-item-${item.id}`} onPress={() => router.push(`/recipe/${item.id}`)} activeOpacity={0.8} style={styles.card}>

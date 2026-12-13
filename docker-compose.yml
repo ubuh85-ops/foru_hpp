@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: foru-hpp-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: foru_hpp
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - foru_hpp_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d foru_hpp"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  foru_hpp_pgdata:

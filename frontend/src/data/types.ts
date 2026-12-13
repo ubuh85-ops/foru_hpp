@@ -1,6 +1,4 @@
-export type Outlet = "FORU Huis" | "FORU The Mozz" | "FORU Bazar";
-
-export const OUTLETS: Outlet[] = ["FORU Huis", "FORU The Mozz", "FORU Bazar"];
+export type Outlet = string;
 
 export type Ingredient = {
   id: string;
@@ -31,14 +29,85 @@ export type Product = {
   imageUrl?: string;
 };
 
+export type RecipeItemType = "ingredient" | "product";
+
 export type RecipeItem = {
   ingredientId: string;
   qty: number;
+  type?: RecipeItemType;
 };
 
 export type Recipe = {
   productId: string;
   items: RecipeItem[];
+};
+
+export type CostPeriod = "daily" | "weekly" | "monthly" | "yearly";
+
+export type AllocationMethod = "per_product" | "per_transaction" | "revenue" | "food_cost" | "manual";
+
+export type PricingProfileId =
+  | "warung"
+  | "cafe"
+  | "coffee_shop"
+  | "premium_cafe"
+  | "restaurant"
+  | "premium_restaurant"
+  | "custom";
+
+export type RoundPriceTo = 0 | 100 | 500 | 1000;
+
+export type OperationalCostCalculationType = "FIXED" | "PERCENTAGE_OF_REVENUE";
+
+export type CalculationVersion = "LEGACY_WITH_OVERHEAD" | "DIRECT_COST_ONLY";
+
+export type GlobalCostCategory =
+  | "LEADER_SALARY"
+  | "ADMIN_SALARY"
+  | "ASSET_INSTALLMENT"
+  | "SOFTWARE"
+  | "MARKETING"
+  | "OTHER";
+
+export type GlobalCostPeriod = "MONTHLY" | "ONE_TIME";
+
+export type GlobalCostAllocationMethod = "EQUAL" | "CUSTOM" | "UNALLOCATED";
+
+export type GlobalOperationalCost = {
+  id: string;
+  name: string;
+  category: GlobalCostCategory;
+  amount: number;
+  period: GlobalCostPeriod;
+  allocationMethod: GlobalCostAllocationMethod;
+  allocations?: Partial<Record<Outlet, number>>;
+  notes?: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  assetName?: string;
+  installmentAmount?: number;
+  totalInstallments?: number;
+  paidInstallments?: number;
+  startDate?: string;
+};
+
+export type OperationalCost = {
+  id: string;
+  outletId?: Outlet;
+  category?: string;
+  nama: string;
+  name?: string;
+  nominal: number;
+  amount?: number;
+  calculationType?: OperationalCostCalculationType;
+  percentage?: number;
+  periode: CostPeriod;
+  period?: CostPeriod;
+  startDate?: string;
+  endDate?: string;
+  notes?: string;
+  isActive?: boolean;
 };
 
 export type Overhead = {
@@ -51,6 +120,16 @@ export type Overhead = {
   lain: number;
   targetSalesPerMonth: number;
   outlet: Outlet;
+  costs?: OperationalCost[];
+  allocationMethod?: AllocationMethod;
+  roundPriceTo?: RoundPriceTo;
+  pricingProfile?: PricingProfileId;
+  customTargetFoodCost?: number;
+  manualOverheadPerProduct?: number;
+  projectedRevenue?: number;
+  targetMonthlyProfit?: number;
+  totalInitialInvestment?: number;
+  userTargetRevenue?: number;
 };
 
 export type BazarCosts = {
@@ -93,6 +172,122 @@ export type BazarEvent = {
   status: "planning" | "completed";
   actualRevenue?: number;
   actualCost?: number;
+};
+
+export type TenantFeeScenarioType = "CONSERVATIVE" | "MODERATE" | "OPTIMISTIC" | "CUSTOM";
+export type TenantFeeOfferStatus = "LAYAK" | "PERTIMBANGKAN" | "TIDAK_LAYAK" | "NO_OFFER";
+export type TenantFeeBudgetValidationStatus = "KONSERVATIF" | "REALISTIS" | "MELEBIHI_BUDGET" | "BELUM_DINILAI";
+export type FreeConsumptionType = "NONE" | "WATER" | "SNACK" | "MEAL";
+
+export type TenantFeeCalculationInput = {
+  id?: string;
+  invitedGuests: number;
+  attendanceRate: number;
+  purchaseRate: number;
+  transactionsPerBuyer: number;
+  tenantCount: number;
+  visitorSpendingBudget?: number;
+  averageOrderValue?: number;
+  hppRate?: number;
+  aovHppSource: "PRODUCT_MIX" | "MANUAL";
+  manualOverrideReason?: string;
+  operationalCost: number;
+  targetProfit: number;
+  offeredRent?: number;
+  freeConsumptionType: FreeConsumptionType;
+  premiumAdjustmentRate: number;
+  premiumFacilitiesNotes?: string;
+  scenarioType: TenantFeeScenarioType;
+  notes?: string;
+};
+
+export type TenantFeeProductMixSnapshot = {
+  source: "PRODUCT_MIX" | "MANUAL";
+  rows: {
+    productId: string;
+    nama: string;
+    qty: number;
+    hargaJual: number;
+    hppPerUnit: number;
+    totalRevenue: number;
+    totalHpp: number;
+  }[];
+  totalQty: number;
+  totalRevenue: number;
+  totalHpp: number;
+  missingRecipeProducts: string[];
+};
+
+export type TenantFeeDerivedResult = {
+  potentialAttendance: number;
+  buyers: number;
+  buyersPerTenant: number;
+  totalTransactions: number;
+  transactionsPerTenant: number;
+  estimatedSpendPerBuyer: number;
+  budgetUtilizationRate?: number | null;
+  totalPotentialVisitorBudget?: number | null;
+  totalProjectedEventRevenue: number;
+  budgetVariance?: number | null;
+  budgetValidationStatus: TenantFeeBudgetValidationStatus;
+  revenuePerTenant: number;
+  hppAmount: number;
+  grossProfit: number;
+  breakEvenRent: number;
+  fairRentAnalytical: number;
+  fairRentDisplay: number;
+  conservativeRentLow: number;
+  conservativeRentHigh: number;
+  fairRentLow: number;
+  fairRentHigh: number;
+  premiumMaxRent: number;
+  offeredRentProfit?: number | null;
+  offerStatus: TenantFeeOfferStatus;
+  averageTransactionsPerDay: number;
+  averageRevenuePerDay: number;
+  rounded: Record<string, number>;
+};
+
+export type TenantFeeCalculation = TenantFeeCalculationInput & {
+  id: string;
+  bazarEventId: string;
+  eventNameSnapshot: string;
+  eventDateSnapshot?: string | null;
+  durationDays: number;
+  averageOrderValue: number;
+  hppRate: number;
+  productMixSnapshot: TenantFeeProductMixSnapshot;
+  derivedResult: TenantFeeDerivedResult;
+  formulaVersion: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type TenantFeeAiAnalysis = {
+  id: string;
+  tenantFeeCalculationId: string;
+  inputSnapshot: Record<string, unknown>;
+  outputJson?: TenantFeeAiOutput | null;
+  model: string;
+  promptVersion: string;
+  providerResponseId?: string | null;
+  usageJson?: Record<string, unknown> | null;
+  status: "PENDING" | "SUCCEEDED" | "FAILED";
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  calculationFingerprint?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type TenantFeeAiOutput = {
+  summary: string;
+  recommendation: "PROCEED" | "NEGOTIATE" | "REJECT";
+  keyFactors: string[];
+  risks: { title: string; severity: "LOW" | "MEDIUM" | "HIGH"; mitigation: string }[];
+  negotiationPoints: string[];
+  disclaimer: string;
 };
 
 export function defaultBazarCosts(): BazarCosts {

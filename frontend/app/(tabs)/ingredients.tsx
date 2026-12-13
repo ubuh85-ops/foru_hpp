@@ -1,3 +1,4 @@
+import { CategorySelect, categoryOptions } from '@/src/components/CategorySelect';
 import { View, Text, FlatList, StyleSheet, TouchableOpacity, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -13,9 +14,11 @@ import { formatIDR } from "@/src/data/format";
 
 export default function IngredientsScreen() {
   const router = useRouter();
-  const [outlet, setOutlet] = useState<Outlet>("FORU Huis");
+  const [outlet, setOutlet] = useState<Outlet>("");
   const [items, setItems] = useState<Ingredient[]>([]);
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("");
+  const categories = useMemo(() => categoryOptions(items.map(i => i.kategori)), [items]);
 
   const load = useCallback(async () => {
     setOutlet(await repo.getActiveOutlet());
@@ -27,8 +30,9 @@ export default function IngredientsScreen() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items
+      .filter(i => !category || i.kategori.trim().toLowerCase() === category.toLowerCase())
       .filter((i) => !q || i.nama.toLowerCase().includes(q) || i.kategori.toLowerCase().includes(q));
-  }, [items, query]);
+  }, [items, query, category]);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -44,12 +48,15 @@ export default function IngredientsScreen() {
           style={styles.search}
         />
       </View>
+      <View style={{ marginHorizontal: SPACE.lg, marginTop: SPACE.sm }}><CategorySelect value={category} options={categories} onChange={setCategory} placeholder="Semua kategori" /></View>
       <FlatList
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         data={filtered}
         keyExtractor={(i) => i.id}
         contentContainerStyle={{ padding: SPACE.lg, paddingBottom: 140 }}
         ItemSeparatorComponent={() => <View style={{ height: SPACE.sm }} />}
-        ListEmptyComponent={<Text style={styles.empty}>Belum ada bahan. Tambah dengan tombol +.</Text>}
+        ListEmptyComponent={<Text style={styles.empty}>{items.length ? "Tidak ada bahan yang cocok dengan pencarian atau kategori." : "Belum ada bahan. Tambah dengan tombol +."}</Text>}
         renderItem={({ item }) => (
           <TouchableOpacity
             testID={`ingredient-item-${item.id}`}

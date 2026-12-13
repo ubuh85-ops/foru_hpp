@@ -1,3 +1,4 @@
+import { CategorySelect, categoryOptions } from '@/src/components/CategorySelect';
 import { View, Text, FlatList, StyleSheet, TouchableOpacity, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -13,13 +14,15 @@ import { formatIDR } from "@/src/data/format";
 
 export default function ProductsScreen() {
   const router = useRouter();
-  const [outlet, setOutlet] = useState<Outlet>("FORU Huis");
+  const [outlet, setOutlet] = useState<Outlet>("");
   const [products, setProducts] = useState<Product[]>([]);
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [overhead, setOverhead] = useState<Overhead | null>(null);
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
+  const [category, setCategory] = useState("");
+  const categories = useMemo(() => categoryOptions(products.map(p => p.kategori)), [products]);
 
   const load = useCallback(async () => {
     const o = await repo.getActiveOutlet();
@@ -34,8 +37,9 @@ export default function ProductsScreen() {
     const q = query.trim().toLowerCase();
     return products
       .filter((p) => showAll || isAvailableAt(p, outlet))
+      .filter(p => !category || p.kategori.trim().toLowerCase() === category.toLowerCase())
       .filter((p) => !q || p.nama.toLowerCase().includes(q) || p.kategori.toLowerCase().includes(q));
-  }, [products, outlet, query, showAll]);
+  }, [products, outlet, query, showAll, category]);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -52,15 +56,18 @@ export default function ProductsScreen() {
           <Text style={[styles.filterChipText, showAll && { color: "#FFF" }]}>Semua produk</Text>
         </TouchableOpacity>
       </View>
+      <View style={{ marginHorizontal: SPACE.lg, marginTop: SPACE.sm }}><CategorySelect value={category} options={categories} onChange={setCategory} placeholder="Semua kategori" /></View>
       <FlatList
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         data={filtered}
         keyExtractor={(p) => p.id}
         contentContainerStyle={{ padding: SPACE.lg, paddingBottom: 140 }}
         ItemSeparatorComponent={() => <View style={{ height: SPACE.sm }} />}
-        ListEmptyComponent={<Text style={styles.empty}>Belum ada produk untuk outlet ini.</Text>}
+        ListEmptyComponent={<Text style={styles.empty}>{query.trim() || category ? "Tidak ada produk yang cocok dengan pencarian dan kategori pada cakupan outlet ini." : <>Belum ada produk untuk outlet ini.</>}</Text>}
         renderItem={({ item }) => {
           const available = isAvailableAt(item, outlet);
-          const m = computeProductMetrics(item, outlet, recipes.find((r) => r.productId === item.id), ingredients, overhead);
+          const m = computeProductMetrics(item, outlet, recipes.find((r) => r.productId === item.id), ingredients, overhead, 0, products, recipes);
           const outletCount = Object.values(item.prices).filter((pp) => pp?.available).length;
           return (
             <TouchableOpacity testID={`product-item-${item.id}`} onPress={() => router.push(`/product/${item.id}`)} activeOpacity={0.8} style={[styles.card, !available && styles.cardDisabled]}>
@@ -83,7 +90,7 @@ export default function ProductsScreen() {
                       </View>
                     </View>
                     <View style={{ marginTop: 6 }}>
-                      <StatusBadge margin={m.margin} testID={`badge-${item.id}`} />
+                      <StatusBadge margin={m.grossMargin} testID={`badge-${item.id}`} />
                     </View>
                   </>
                 ) : (

@@ -1,4 +1,4 @@
-import { View, Text, FlatList, StyleSheet, TouchableOpacity, ScrollView } from "react-native";
+import { View, Text, FlatList, StyleSheet, TouchableOpacity, ScrollView, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -42,11 +42,16 @@ export default function BazarTab() {
   const bestROI = ranked.length ? [...ranked].sort((a, b) => b.roi - a.roi)[0] : null;
 
   const addNew = async () => {
+    const outlet = (await repo.getActiveOutlet()) || (await repo.listOutlets())[0];
+    if (!outlet) {
+      Alert.alert("Outlet belum ada", "Buat outlet terlebih dahulu dari Dashboard > pengaturan.");
+      return;
+    }
     const id = "evt-" + Date.now().toString(36);
     const newEvent: BazarEvent = {
       id, nama: "Event Baru", lokasi: "", tanggal: new Date().toISOString().slice(0, 10),
       durasiHari: 1, targetPengunjung: 0, jamOperasional: "10:00 - 22:00",
-      outlet: "FORU Bazar",
+      outlet,
       costs: { sewa: 0, deposit: 0, listrik: 0, transportasi: 0, parkir: 0, gajiStaff: 0, freelancer: 0, promosi: 0, dekorasi: 0, banner: 0, perlengkapan: 0, lainnya: 0 },
       scenarios: { low: { txPerDay: 20, avgSpending: 20000 }, medium: { txPerDay: 50, avgSpending: 25000 }, high: { txPerDay: 100, avgSpending: 30000 } },
       productMix: [],

@@ -1,8 +1,10 @@
-import { View, Text, TouchableOpacity, StyleSheet, Modal, FlatList } from "react-native";
-import { useState } from "react";
+import { View, Text, TouchableOpacity, StyleSheet, Modal, FlatList, Alert } from "react-native";
+import { useEffect, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { COLORS, RADIUS, SPACE } from "@/src/theme";
-import { OUTLETS, Outlet } from "@/src/data/types";
+import { Outlet } from "@/src/data/types";
+import { repo } from "@/src/data/repo";
+import { Input, PrimaryButton } from "@/src/components/ui";
 
 type Props = {
   title: string;
@@ -13,6 +15,30 @@ type Props = {
 
 export function Header({ title, outlet, onChangeOutlet, rightAction }: Props) {
   const [open, setOpen] = useState(false);
+  const [outlets, setOutlets] = useState<Outlet[]>([]);
+  const [newOutlet, setNewOutlet] = useState("");
+
+  const loadOutlets = async () => {
+    setOutlets(await repo.listOutlets());
+  };
+
+  useEffect(() => {
+    loadOutlets();
+  }, [outlet]);
+
+  const createOutlet = async () => {
+    const name = newOutlet.trim();
+    if (!name) {
+      Alert.alert("Nama Outlet", "Isi nama outlet terlebih dahulu.");
+      return;
+    }
+    await repo.createOutlet(name);
+    setNewOutlet("");
+    await loadOutlets();
+    onChangeOutlet(name);
+    setOpen(false);
+  };
+
   return (
     <View style={styles.wrap}>
       <View style={styles.row}>
@@ -25,7 +51,7 @@ export function Header({ title, outlet, onChangeOutlet, rightAction }: Props) {
             activeOpacity={0.7}
           >
             <Ionicons name="storefront-outline" size={14} color={COLORS.primary} />
-            <Text style={styles.outletText}>{outlet}</Text>
+            <Text style={styles.outletText}>{outlet || "Buat outlet"}</Text>
             <Ionicons name="chevron-down" size={14} color={COLORS.primary} />
           </TouchableOpacity>
         </View>
@@ -46,8 +72,9 @@ export function Header({ title, outlet, onChangeOutlet, rightAction }: Props) {
           <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>Pilih Outlet</Text>
             <FlatList
-              data={OUTLETS}
+              data={outlets}
               keyExtractor={(o) => o}
+              ListEmptyComponent={<Text style={styles.emptyText}>Belum ada outlet.</Text>}
               renderItem={({ item }) => (
                 <TouchableOpacity
                   testID={`outlet-option-${item}`}
@@ -59,6 +86,10 @@ export function Header({ title, outlet, onChangeOutlet, rightAction }: Props) {
                 </TouchableOpacity>
               )}
             />
+            <View style={styles.createBox}>
+              <Input testID="new-outlet-name" value={newOutlet} onChangeText={setNewOutlet} placeholder="Nama outlet baru" />
+              <PrimaryButton testID="create-outlet" label="Buat Outlet" icon="add-outline" onPress={createOutlet} />
+            </View>
           </View>
         </TouchableOpacity>
       </Modal>
@@ -79,4 +110,6 @@ const styles = StyleSheet.create({
   sheetItem: { paddingVertical: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderBottomWidth: 1, borderBottomColor: COLORS.border },
   sheetItemActive: { },
   sheetItemText: { fontSize: 15, color: COLORS.textPrimary },
+  emptyText: { color: COLORS.textMuted, textAlign: "center", paddingVertical: SPACE.md },
+  createBox: { gap: SPACE.sm, marginTop: SPACE.md },
 });

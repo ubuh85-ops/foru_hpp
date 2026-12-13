@@ -1,13 +1,18 @@
+import { CategorySelect, categoryOptions } from '@/src/components/CategorySelect';
 import { View, Text, StyleSheet, ScrollView, Alert, TouchableOpacity, KeyboardAvoidingView, Platform, Switch } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { Card, Field, Input, PrimaryButton, SecondaryButton } from "@/src/components/ui";
-import { COLORS, RADIUS, SPACE } from "@/src/theme";
-import { makeId, repo } from "@/src/data/repo";
-import { defaultPricing, Outlet, OUTLETS, Product, ProductOutletPricing } from "@/src/data/types";
+import { COLORS, SPACE } from "@/src/theme";
+import { isOfflineMode, makeId, repo } from "@/src/data/repo";
+import { ProductCostSummary } from '@/src/components/ProductCostSummary';
+import { ProductPlatformPricing } from '@/src/components/ProductPlatformPricing';
+import { defaultPricing, Outlet, Product, ProductOutletPricing } from "@/src/data/types";
 import { parseNumber } from "@/src/data/format";
+
+const PRODUCT_CATEGORIES = ['Coffee', 'Non Coffee', 'Tea', 'Juice', 'Food', 'Snack', 'Dessert', 'Lainnya'];
 
 type OutletForm = {
   available: boolean;
@@ -33,46 +38,48 @@ export default function ProductForm() {
 
   const [nama, setNama] = useState("");
   const [kategori, setKategori] = useState("");
-  const [outletForms, setOutletForms] = useState<Record<Outlet, OutletForm>>({
-    "FORU Huis": pricingToForm(),
-    "FORU The Mozz": pricingToForm(),
-    "FORU Bazar": pricingToForm(),
-  });
+  const [categories, setCategories] = useState(PRODUCT_CATEGORIES);
+  const [outlets, setOutlets] = useState<Outlet[]>([]);
+  const [outletForms, setOutletForms] = useState<Record<Outlet, OutletForm>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [section, setSection] = useState<'summary' | 'detail' | 'platform'>(isNew ? 'detail' : 'summary');
 
   useEffect(() => {
     (async () => {
+      const outletList = await repo.listOutlets();
+      setOutlets(outletList);
+      const all = await repo.listProducts();
+      setCategories(categoryOptions([...PRODUCT_CATEGORIES, ...all.map(p => p.kategori)]));
+      const baseForms = Object.fromEntries(outletList.map((o) => [o, pricingToForm()])) as Record<Outlet, OutletForm>;
       if (isNew) {
-        // Pre-enable the currently active outlet by default
         const o = await repo.getActiveOutlet();
-        setOutletForms((prev) => ({ ...prev, [o]: { ...prev[o], available: true } }));
+        if (o && baseForms[o]) baseForms[o] = { ...baseForms[o], available: true };
+        setOutletForms(baseForms);
         return;
       }
-      const all = await repo.listProducts();
       const p = all.find((x) => x.id === id);
       if (p) {
         setNama(p.nama); setKategori(p.kategori);
-        setOutletForms({
-          "FORU Huis": pricingToForm(p.prices["FORU Huis"]),
-          "FORU The Mozz": pricingToForm(p.prices["FORU The Mozz"]),
-          "FORU Bazar": pricingToForm(p.prices["FORU Bazar"]),
-        });
+        setOutletForms(Object.fromEntries(outletList.map((o) => [o, pricingToForm(p.prices[o])])) as Record<Outlet, OutletForm>);
+      } else {
+        setOutletForms(baseForms);
       }
     })();
   }, [id, isNew]);
 
   const updateOutlet = (o: Outlet, patch: Partial<OutletForm>) => {
-    setOutletForms((prev) => ({ ...prev, [o]: { ...prev[o], ...patch } }));
+    setOutletForms((prev) => ({ ...prev, [o]: { ...(prev[o] || pricingToForm()), ...patch } }));
   };
 
   const validate = () => {
     const e: Record<string, string> = {};
     if (!nama.trim()) e.nama = "Wajib diisi";
     if (!kategori.trim()) e.kategori = "Wajib diisi";
-    const hasAny = OUTLETS.some((o) => outletForms[o].available);
+    const hasAny = outlets.some((o) => outletForms[o]?.available);
     if (!hasAny) e.outlet = "Aktifkan minimal 1 outlet";
-    for (const o of OUTLETS) {
+    for (const o of outlets) {
       const f = outletForms[o];
+      if (!f) continue;
       if (!f.available) continue;
       if (parseNumber(f.hargaJual) <= 0) e[`${o}-harga`] = "Harga harus > 0";
       const fc = parseNumber(f.targetFoodCost);
@@ -90,8 +97,9 @@ export default function ProductForm() {
       return;
     }
     const prices: Partial<Record<Outlet, ProductOutletPricing>> = {};
-    for (const o of OUTLETS) {
+    for (const o of outlets) {
       const f = outletForms[o];
+      if (!f) continue;
       if (!f.available) continue;
       prices[o] = {
         available: true,
@@ -120,13 +128,30 @@ export default function ProductForm() {
     ]);
   };
 
+  const duplicate = () => {
+    Alert.alert("Duplikat Produk?", `Produk "${nama}" akan dicopy menjadi produk baru beserta harga per outlet dan resepnya.`, [
+      { text: "Batal", style: "cancel" },
+      {
+        text: "Duplikat",
+        onPress: async () => {
+          try {
+            const next = await repo.duplicateProduct(id as string);
+            router.replace(`/product/${next.id}`);
+          } catch (e: any) {
+            Alert.alert("Gagal Duplikat", String(e?.message || e));
+          }
+        },
+      },
+    ]);
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.header}>
         <TouchableOpacity testID="back-btn" onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.title}>{isNew ? "Tambah Produk" : "Edit Produk"}</Text>
+        <Text style={styles.title}>{isNew ? "Tambah Produk" : section === "summary" ? "Detail Produk" : "Edit Produk"}</Text>
         {!isNew ? (
           <TouchableOpacity testID="open-recipe" onPress={() => router.push(`/recipe/${id}`)} style={styles.iconBtn}>
             <Ionicons name="restaurant-outline" size={22} color={COLORS.primary} />
@@ -135,15 +160,27 @@ export default function ProductForm() {
       </View>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ padding: SPACE.lg, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+          {!isNew && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACE.sm, marginBottom: SPACE.lg }}>
+            <SecondaryButton label={`${section === 'summary' ? '● ' : ''}Ringkasan`} onPress={() => setSection('summary')} />
+            <SecondaryButton testID="product-detail-tab" label={`${section === 'detail' ? '● ' : ''}Edit Produk`} onPress={() => setSection('detail')} />
+            {isOfflineMode && <SecondaryButton testID="product-platform-tab" label={`${section === 'platform' ? '● ' : ''}Harga Platform`} onPress={() => setSection('platform')} />}
+          </View>}
+          {section === 'summary' && !isNew ? <ProductCostSummary productId={id as string} onEdit={() => setSection('detail')} onRecipe={() => router.push(`/recipe/${id}`)} /> : section === 'platform' && !isNew && isOfflineMode ? <ProductPlatformPricing key={id} productId={id as string} /> : <>
           <Field label="Nama Produk" error={errors.nama}><Input testID="prod-nama" value={nama} onChangeText={setNama} placeholder="contoh: Kopi Susu Aren" /></Field>
-          <Field label="Kategori" error={errors.kategori}><Input testID="prod-kategori" value={kategori} onChangeText={setKategori} placeholder="Coffee / Burger / Rice Bowl" /></Field>
+          <Field label="Kategori" error={errors.kategori}><CategorySelect value={kategori} options={categories} onChange={setKategori} allowCustom /></Field>
 
           <Text style={styles.sectionTitle}>Harga per Outlet</Text>
           <Text style={styles.hint}>Aktifkan outlet dimana produk dijual, lalu isi harga & target masing-masing.</Text>
           {!!errors.outlet && <Text style={styles.errorText}>{errors.outlet}</Text>}
 
-          {OUTLETS.map((o) => {
-            const f = outletForms[o];
+          {outlets.length === 0 && (
+            <Card style={{ marginBottom: SPACE.md }}>
+              <Text style={styles.hint}>Belum ada outlet. Buat outlet dulu dari Dashboard &gt; tombol pengaturan.</Text>
+            </Card>
+          )}
+
+          {outlets.map((o) => {
+            const f = outletForms[o] || pricingToForm();
             return (
               <Card key={o} style={{ marginBottom: SPACE.md }} testID={`outlet-card-${o}`}>
                 <View style={styles.outletHeader}>
@@ -182,8 +219,11 @@ export default function ProductForm() {
             );
           })}
 
-          <PrimaryButton testID="prod-save" label={isNew ? "Simpan & Atur Resep" : "Simpan"} onPress={save} style={{ marginTop: SPACE.md }} />
+          {isNew && isOfflineMode && <Text style={styles.hint}>Harga Platform tersedia di Edit Produk setelah produk dan resep disimpan.</Text>}
+          <PrimaryButton testID="prod-save" label={isNew ? "Simpan & Atur Resep" : "Simpan Produk"} onPress={save} style={{ marginTop: SPACE.md }} />
+          {!isNew && <SecondaryButton testID="prod-duplicate" label="Duplikat Produk" icon="copy-outline" onPress={duplicate} style={{ marginTop: SPACE.sm }} />}
           {!isNew && <SecondaryButton testID="prod-delete" label="Hapus Produk" icon="trash-outline" onPress={remove} style={{ marginTop: SPACE.sm, borderColor: COLORS.danger }} />}
+          </>}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

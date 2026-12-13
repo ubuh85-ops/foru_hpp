@@ -1,3 +1,4 @@
+import { CategorySelect, categoryOptions, DEFAULT_CATEGORIES } from '@/src/components/CategorySelect';
 import { View, Text, StyleSheet, ScrollView, Alert, TouchableOpacity, KeyboardAvoidingView, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -14,10 +15,11 @@ export default function IngredientForm() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const isNew = id === "new";
-  const [outlet, setOutlet] = useState<Outlet>("FORU Huis");
+  const [outlet, setOutlet] = useState<Outlet>("");
 
   const [nama, setNama] = useState("");
   const [kategori, setKategori] = useState("");
+  const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [supplier, setSupplier] = useState("");
   const [satuanBeli, setSatuanBeli] = useState("kg");
   const [jumlahBeli, setJumlahBeli] = useState("1");
@@ -30,8 +32,9 @@ export default function IngredientForm() {
     (async () => {
       const o = await repo.getActiveOutlet();
       setOutlet(o);
-      if (isNew) return;
       const all = await repo.listIngredients();
+      setCategories(categoryOptions([...DEFAULT_CATEGORIES, ...all.map(i => i.kategori)]));
+      if (isNew) return;
       const ing = all.find((x) => x.id === id);
       if (ing) {
         setNama(ing.nama); setKategori(ing.kategori); setSupplier(ing.supplier);
@@ -94,7 +97,7 @@ export default function IngredientForm() {
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ padding: SPACE.lg, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
           <Field label="Nama Bahan" error={errors.nama}><Input testID="ing-nama" value={nama} onChangeText={setNama} placeholder="contoh: Coffee Beans" /></Field>
-          <Field label="Kategori" error={errors.kategori}><Input testID="ing-kategori" value={kategori} onChangeText={setKategori} placeholder="Kopi / Dairy / Protein" /></Field>
+          <Field label="Kategori" error={errors.kategori}><CategorySelect value={kategori} onChange={setKategori} options={categories} allowCustom /></Field>
           <Field label="Supplier"><Input testID="ing-supplier" value={supplier} onChangeText={setSupplier} placeholder="Nama supplier" /></Field>
 
           <View style={{ flexDirection: "row", gap: SPACE.md }}>

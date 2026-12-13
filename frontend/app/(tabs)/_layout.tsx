@@ -1,8 +1,9 @@
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect } from "react";
 import { COLORS } from "@/src/theme";
-import { repo } from "@/src/data/repo";
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SwipeTabScreen } from '@/src/components/SwipeTabScreen';
+import { Platform, useWindowDimensions } from 'react-native';
 
 type IoniconName = keyof typeof Ionicons.glyphMap;
 
@@ -25,17 +26,23 @@ const ICONS = {
 };
 
 export default function TabsLayout() {
-  useEffect(() => {
-    repo.ensureSeed();
-  }, []);
-
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const desktopWeb = Platform.OS === 'web' && width >= 1000;
+  const bottomPadding = Math.max(insets.bottom, 8);
   return (
     <Tabs
+      screenLayout={({ children, navigation, route }) => (
+        Platform.OS === 'web' ? children : <SwipeTabScreen routeName={route.name} onNavigate={name => navigation.navigate(name)}>
+          {children}
+        </SwipeTabScreen>
+      )}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.textMuted,
-        tabBarStyle: { backgroundColor: COLORS.bg, borderTopColor: COLORS.border, height: 64, paddingBottom: 8, paddingTop: 6 },
+        tabBarStyle: desktopWeb ? { display: 'none' } : { backgroundColor: COLORS.bg, borderTopColor: COLORS.border, height: 56 + bottomPadding, paddingBottom: bottomPadding, paddingTop: 6 },
+        tabBarHideOnKeyboard: true,
         tabBarLabelStyle: { fontSize: 10, fontWeight: "600" },
       }}
     >

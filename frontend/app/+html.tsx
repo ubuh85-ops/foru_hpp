@@ -4,9 +4,11 @@ import type { PropsWithChildren } from "react";
 
 export default function Root({ children }: PropsWithChildren) {
   return (
-    <html lang="en" style={{ height: "100%" }}>
+    <html lang="id" style={{ height: "100%" }}>
       <head>
         <meta charSet="utf-8" />
+        <title>FORU HPP — Kelola biaya & harga produk</title>
+        <meta name="description" content="Kalkulator HPP FORU: bahan baku, resep, harga platform, biaya operasional, dan simulasi bazar." />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta
           name="viewport"
@@ -24,6 +26,8 @@ export default function Root({ children }: PropsWithChildren) {
               body > div:first-child { position: fixed !important; top: 0; left: 0; right: 0; bottom: 0; }
               [role="tablist"] [role="tab"] * { overflow: visible !important; }
               [role="heading"], [role="heading"] * { overflow: visible !important; }
+              :focus-visible { outline: 2px solid #800000; outline-offset: 3px; }
+              input, textarea { accent-color: #800000; }
             `,
           }}
         />
